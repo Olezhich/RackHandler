@@ -1,48 +1,6 @@
 #include <avr/wdt.h>
 #include "config.h"
 
-// #define DEBUG 0
-
-// // config 
-
-// #define BAUD_RATE 115200
-// #define BUTTON_PIN 3
-// #define LED_PIN 6
-// #define RELAY_PIN1 4
-// #define RELAY_PIN2 5
-
-// #define PRESSED_TRESHHOLD 14
-// #define RELEASE_TRESHHOLD 2
-
-// #define RELAY_ON LOW
-// #define RELAY_OFF HIGH
-
-// #define POWEROFF_TIMEOUT 5400000UL
-
-// #define LED_SLOW_THRESHOLD 1800000UL   // За 30 мин до выключения
-// #define LED_FAST_THRESHOLD 900000UL    // За 15 мин до выключения
-
-// #if DEBUG
-//   #define TICK_PERIOD 25
-  
-//   #define LED_BLINK_SLOW_DELTA (500UL * 10)
-//   #define LED_BLINK_FAST_DELTA (200UL * 10)
-
-//    #define SHORT_PRESS_MIN (100UL * 10)
-//   #define LONG_PRESS_MIN (1000UL * 10)
-//   #define LONG_PRESS_MAX (10000UL * 10)
-// #else
-//   #define TICK_PERIOD 249
-  
-//   #define LED_BLINK_SLOW_DELTA 500UL
-//   #define LED_BLINK_FAST_DELTA 200UL
-
-//   #define SHORT_PRESS_MIN 100UL
-//   #define LONG_PRESS_MIN 1000UL
-//   #define LONG_PRESS_MAX 10000UL
-// #endif
-
-
 typedef struct{
   uint32_t SysTick;
   bool ButtonPressed;
@@ -58,6 +16,7 @@ volatile uint16_t ButtonIntegrator = 0x0;
 uint32_t SystemOnTime = 0;
 
 enum class SystemState : uint8_t { OFF, ON, FAULT };
+
 SystemState CurrentState = SystemState::OFF;
 
 bool led_blink(uint32_t delta, uint32_t current_time){
@@ -157,10 +116,6 @@ void loop() {
 
   if(CurrentState != SystemState::FAULT){
 
-
-    bool relay_new_state = false;
-    bool relay_state = false;
-
     // Обработка изменения состояния кнопки
 
     if(ctx.ButtonStateChanged){
@@ -179,10 +134,6 @@ void loop() {
         }else if(PressDuration > LONG_PRESS_MIN){
           if(CurrentState == SystemState::OFF){
             CurrentState = SystemState::ON;
-            //relay_handler(RELAY_ON);
-
-            relay_new_state = true;
-            relay_state = RELAY_ON;
 
             SystemOnTime = ctx.SysTick;
             #if DEBUG
@@ -192,17 +143,13 @@ void loop() {
           }else{
             CurrentState = SystemState::OFF;
 
-            relay_new_state = true;
-            relay_state = RELAY_OFF;
-
-            //relay_handler(RELAY_OFF);
             #if DEBUG
             Serial.print("Relay OFF: ");
             Serial.println(ctx.SysTick);
             #endif
           }
-        // Обработка сверхкороткого нажатия
         }
+        // Обработка сверхкороткого нажатия
       }
     }
 
@@ -212,10 +159,6 @@ void loop() {
     if(CurrentState == SystemState::ON && PassedTime > POWEROFF_TIMEOUT){
       CurrentState = SystemState::OFF;
 
-      relay_new_state = true;
-      relay_state = RELAY_OFF;
-
-      //relay_handler(RELAY_OFF);
       #if DEBUG
       Serial.print("Relay OFF: ");
       Serial.println(ctx.SysTick);
@@ -238,8 +181,10 @@ void loop() {
     }
 
     // Обработка реле
-    if(relay_new_state){
-      relay_handler(relay_state, ctx.SysTick);
+    if(CurrentState == SystemState::ON){
+      relay_handler(RELAY_ON, ctx.SysTick);
+    }else{
+      relay_handler(RELAY_OFF, ctx.SysTick);
     }
   }
 

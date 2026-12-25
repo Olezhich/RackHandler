@@ -1,5 +1,5 @@
 // parameter for debug compilation (for release should set 0)
-#define DEBUG 1
+#define DEBUG 0
 
 // com config
 #define BAUD_RATE 115200
@@ -24,7 +24,7 @@
 #define RELEASE_TRESHHOLD 2  // отпускание засчитывается, если оно было зафиксировано в 14 тиках
 
 // timing config
-#define SYS_RESET_PERIOD 6000000UL // полный сброс системы через 100 минут (при тиках периодом 1мс)
+#define SYS_RESET_PERIOD 7200000UL // полный сброс системы через 100 минут (при тиках периодом 1мс)
 
 #define POWEROFF_TIMEOUT 5400000UL
 
