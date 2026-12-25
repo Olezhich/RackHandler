@@ -1,4 +1,6 @@
-//#include <avr/wdt.h>
+#include <avr/wdt.h>
+
+#define DEBUG 0
 
 // config 
 
@@ -14,17 +16,31 @@
 #define RELAY_ON LOW
 #define RELAY_OFF HIGH
 
-#define SHORT_PRESS_MIN 100
-#define LONG_PRESS_MIN 1000
-#define LONG_PRESS_MAX 10000
+#define POWEROFF_TIMEOUT 5400000UL
 
-#define POWEROFF_TIMEOUT 5400000
+#define LED_SLOW_THRESHOLD 1800000UL   // За 30 мин до выключения
+#define LED_FAST_THRESHOLD 900000UL    // За 15 мин до выключения
 
-#define LED_SLOW_THRESHOLD 1800000   // За 30 мин до выключения
-#define LED_FAST_THRESHOLD 900000    // За 15 мин до выключения
+#if DEBUG
+  #define TICK_PERIOD 25
+  
+  #define LED_BLINK_SLOW_DELTA (500UL * 10)
+  #define LED_BLINK_FAST_DELTA (200UL * 10)
 
-#define LED_BLINK_SLOW_DELTA 500
-#define LED_BLINK_FAST_DELTA 200
+   #define SHORT_PRESS_MIN (100UL * 10)
+  #define LONG_PRESS_MIN (1000UL * 10)
+  #define LONG_PRESS_MAX (10000UL * 10)
+#else
+  #define TICK_PERIOD 249
+  
+  #define LED_BLINK_SLOW_DELTA 500UL
+  #define LED_BLINK_FAST_DELTA 200UL
+
+  #define SHORT_PRESS_MIN 100UL
+  #define LONG_PRESS_MIN 1000UL
+  #define LONG_PRESS_MAX 10000UL
+#endif
+
 
 typedef struct{
   uint32_t SysTick;
@@ -47,9 +63,21 @@ bool led_blink(uint32_t delta, uint32_t current_time){
   return (current_time % delta) < (delta / 2);
 }
 
+void led_handler(bool led_state){
+  static bool current_state = false;
+  if(led_state != current_state){
+    current_state = led_state;
+    digitalWrite(LED_PIN, current_state);
+  }
+}
+
 void relay_handler(bool relay_state){
-  digitalWrite(RELAY_PIN1, relay_state);
-  digitalWrite(RELAY_PIN2, relay_state);
+  static bool current_state = RELAY_ON;
+  if(relay_state != current_state){
+    current_state = relay_state;
+    digitalWrite(RELAY_PIN1, relay_state);
+    digitalWrite(RELAY_PIN2, relay_state);
+  }
 }
 
 void setup() {
@@ -59,7 +87,7 @@ void setup() {
   TCCR1B = 0; //регистр управления для таймера 1
   TCNT1  = 0; //регитср аккумулятор для таймера 1
 
-  OCR1A = 249; //регистр сравнения для таймера 1, хранит целевое значение тиков, которое длолджно пройти до вызова прерывания
+  OCR1A = TICK_PERIOD; //регистр сравнения для таймера 1, хранит целевое значение тиков, которое длолджно пройти до вызова прерывания
 
   TCCR1B |= (1 << WGM12); //режим CTC (Clear Timer on Compare), таймер досчитывает до числа определенного в OCR1A и сбразывается в 0, вызывая прерывание 
 
@@ -68,29 +96,27 @@ void setup() {
   TIMSK1 |= (1 << OCIE1A); //разрешает прерывание
 
   interrupts();  
-
-//  Serial.begin(BAUD_RATE);
+  
   pinMode(BUTTON_PIN, INPUT_PULLUP);
   pinMode(LED_PIN, OUTPUT);
   pinMode(RELAY_PIN1, OUTPUT);
   pinMode(RELAY_PIN2, OUTPUT);
 
   relay_handler(RELAY_OFF);
+  led_handler(LOW);
 
-//  wdt_enable(WDTO_8S);
+wdt_enable(WDTO_8S);
 
-//  Serial.println("___System ready___");
+#if DEBUG
+  Serial.begin(BAUD_RATE);
+  Serial.println("___System ready___");
+#endif
 }
 
 void loop() {
-  // watchdog reset
-  
-//  if(CurrentState != SystemState::FAULT){
-//    wdt_reset();
-//  }else{
-//    relay_handler(RELAY_OFF);
-//    return;
-//  }
+  //watchdog reset
+
+  wdt_reset();
 
   // get context
   
@@ -105,14 +131,6 @@ void loop() {
   btn.ButtonStateChanged = false;
   interrupts(); 
 
-  // Обработка залипания кнопки
-
-  if(ctx.ButtonPressed && ctx.SysTick - ctx.PressTime > LONG_PRESS_MAX) {
-    CurrentState = SystemState::FAULT;
-//    Serial.println("FAULT");
-    return;
-  }
-
   // Обработка изменения состояния кнопки
 
   if(ctx.ButtonStateChanged){
@@ -123,27 +141,29 @@ void loop() {
       // Обработка короткого нажатия
       if(PressDuration > SHORT_PRESS_MIN && PressDuration <= LONG_PRESS_MIN){
         SystemOnTime = ctx.SysTick;
-//        Serial.print("Timer Update: ");
-//        Serial.println(SystemOnTime);
+#if DEBUG
+        Serial.print("Timer Update: ");
+        Serial.println(SystemOnTime);
+#endif
       // Обработка длинного нажатия
-      }else if(PressDuration > LONG_PRESS_MIN && PressDuration <= LONG_PRESS_MAX){
+      }else if(PressDuration > LONG_PRESS_MIN){
         if(CurrentState == SystemState::OFF){
           CurrentState = SystemState::ON;
           relay_handler(RELAY_ON);
           SystemOnTime = ctx.SysTick;
-//          Serial.print("Relay ON: ");
-//          Serial.println(SystemOnTime);
+#if DEBUG
+          Serial.print("Relay ON: ");
+          Serial.println(SystemOnTime);
+#endif
         }else{
           CurrentState = SystemState::OFF;
           relay_handler(RELAY_OFF);
-//          Serial.print("Relay OFF: ");
-//          Serial.println(ctx.SysTick);
+#if DEBUG
+          Serial.print("Relay OFF: ");
+          Serial.println(ctx.SysTick);
+#endif
         }
-      // Обработка залипания кнопки
-      }else if(PressDuration > LONG_PRESS_MAX){
-        CurrentState = SystemState::FAULT;
-//        Serial.println("FAULT");
-        return;
+      // Обработка сверхкороткого нажатия
       }
     }
   }
@@ -154,22 +174,24 @@ void loop() {
   if(CurrentState == SystemState::ON && PassedTime > POWEROFF_TIMEOUT){
     CurrentState = SystemState::OFF;
     relay_handler(RELAY_OFF);
-//    Serial.print("Relay OFF: ");
-//    Serial.println(ctx.SysTick);
+#if DEBUG
+    Serial.print("Relay OFF: ");
+    Serial.println(ctx.SysTick);
+#endif
   }
 
   // Обработка светодиода
   if(CurrentState != SystemState::ON){
-    digitalWrite(LED_PIN, LOW);
+    led_handler(LOW);
   }else{
     uint32_t RemainingTime = POWEROFF_TIMEOUT - PassedTime;
 
     if(RemainingTime > LED_SLOW_THRESHOLD){
-      digitalWrite(LED_PIN, HIGH);
+      led_handler(HIGH);
     }else if(RemainingTime > LED_FAST_THRESHOLD){
-      digitalWrite(LED_PIN, led_blink(LED_BLINK_SLOW_DELTA, ctx.SysTick));
+      led_handler(led_blink(LED_BLINK_SLOW_DELTA, ctx.SysTick));
     }else{
-      digitalWrite(LED_PIN, led_blink(LED_BLINK_FAST_DELTA, ctx.SysTick));
+      led_handler(led_blink(LED_BLINK_FAST_DELTA, ctx.SysTick));
     }
   }
 
